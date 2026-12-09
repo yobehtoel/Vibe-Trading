@@ -1,0 +1,60 @@
+name: MiniMax AI Trading
+
+on:
+  schedule:
+    # 对应美东冬令时（EST）周一至周五 08:40, 09:40, 13:40, 15:40, 16:40
+    # 明年 3 月进入夏令时（EDT）时，把小时数字各减 1 即可
+    - cron: '40 13,14,18,20,21 * * 1-5'
+  workflow_dispatch: # 允许你随时在网页上点按钮手动测试
+
+permissions:
+  contents: write # 允许自动把 trading_journal_minimax.md 推回仓库
+
+jobs:
+  trade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15 # 防止死循环烧额度，单次最多跑 15 分钟
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install vibe-trading-ai alpaca-py
+
+      - name: Run Vibe-Trading with MiniMax M4
+        env:
+          OPENAI_API_KEY: ${{ secrets.MINIMAX_API_KEY }}
+          OPENAI_BASE_URL: https://api.minimaxi.com/v1
+          LLM_MODEL: MiniMax-M4
+          ALPACA_API_KEY: ${{ secrets.MINIMAX_ALPACA_KEY }}
+          ALPACA_SECRET_KEY: ${{ secrets.MINIMAX_ALPACA_SECRET }}
+          ALPACA_PAPER: "true"
+        run: |
+          cat << 'EOF' > run_prompt.txt
+          请作为运行在 Alpaca 模拟盘（仅限 Paper，禁止杠杆）上的量化交易助手，严格执行以下流程：
+          1. 调用 Alpaca 接口查询今日美股交易日历与市场时钟。若今日为休市日，直接结束。
+          2. 若存在 trading_journal_minimax.md，仅阅读最近 5 条记录；若为半天市且今日已有盘后复盘记录，直接结束。
+          3. 查询当前模拟盘余额、持仓与挂单，结合 Vibe-Trading 内置 Skills 自主分析与决策。
+          4. 严守两条纪律：任何驱动买卖的新闻必须交叉核实至少 2 个可靠来源；空仓/留现金本身是重要仓位，趋势转弱果断止损，禁止硬扛。
+          5. 按当前美东时段执行（08:40 盘前扫描不下单；09:40 开盘执行；13:40 盘中风控/半天市复盘；15:40 尾盘调仓；16:40 盘后复盘不下单）。
+          6. 将本次时间、时段、核实的信息源、操作明细、最新持仓及下一时段关注点，追加写入 trading_journal_minimax.md。
+          EOF
+          vibe-trading run --prompt-file run_prompt.txt --max-steps 12
+
+      - name: Commit and push trading journal
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [ -f trading_journal_minimax.md ]; then
+            git add trading_journal_minimax.md
+            git diff --staged --quiet || git commit -m "chore: update minimax trading journal"
+            git push
+          fi
