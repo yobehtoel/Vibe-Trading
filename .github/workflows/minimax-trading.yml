@@ -33,7 +33,7 @@ jobs:
         env:
           OPENAI_API_KEY: ${{ secrets.MINIMAX_API_KEY }}
           OPENAI_BASE_URL: https://api.minimaxi.com/v1
-          LLM_MODEL: MiniMax-M4
+          LANGCHAIN_MODEL_NAME: MiniMax-M4
           ALPACA_API_KEY: ${{ secrets.MINIMAX_ALPACA_KEY }}
           ALPACA_SECRET_KEY: ${{ secrets.MINIMAX_ALPACA_SECRET }}
           ALPACA_PAPER: "true"
