@@ -47,7 +47,7 @@ jobs:
           5. 按当前美东时段执行（08:40 盘前扫描不下单；09:40 开盘执行；13:40 盘中风控/半天市复盘；15:40 尾盘调仓；16:40 盘后复盘不下单）。
           6. 将本次时间、时段、核实的信息源、操作明细、最新持仓及下一时段关注点，追加写入 trading_journal_minimax.md。
           EOF
-          vibe-trading run --prompt-file run_prompt.txt --max-steps 12
+          vibe-trading -f run_prompt.txt --max-iter 12 --no-rich
 
       - name: Commit and push trading journal
         run: |
