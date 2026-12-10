@@ -5,7 +5,9 @@ on:
     # 对应美东冬令时（EST）周一至周五 08:40, 09:40, 13:40, 15:40, 16:40
     # 明年 3 月进入夏令时（EDT）时，把小时数字各减 1 即可
     - cron: '40 13,14,18,20,21 * * 1-5'
-  workflow_dispatch: # 允许你随时在网页上点按钮手动测试
+    # 临时测试：美东 20:00 EST（UTC 01:00），测完记得删掉这行
+    - cron: '0 1 * * *'
+  workflow_dispatch: # 允许随时在网页上点按钮手动测试
 
 permissions:
   contents: write # 允许自动把 trading_journal_minimax.md 推回仓库
@@ -39,23 +41,25 @@ jobs:
           ALPACA_PAPER: "true"
         run: |
           cat << 'EOF' > run_prompt.txt
-          请作为运行在 Alpaca 模拟盘（仅限 Paper，禁止杠杆）上的量化交易助手，严格执行以下流程：
-          0. 重要连接方式：不要调用内置的 trading_check / trading_account / trading_select_connection 连接器（它们在云端不读环境变量）。请直接使用 bash 运行 Python，通过已安装的 alpaca-py 库读取环境变量 ALPACA_API_KEY 和 ALPACA_SECRET_KEY（设置 paper=True）来查询日历、持仓和下单。
-          1. 调用 Alpaca 接口查询今日美股交易日历与市场时钟。若今日为休市日，直接结束。
-          2. 日志文件路径固定为当前仓库根目录的 trading_journal_minimax.md（路径为环境变量 GITHUB_WORKSPACE 下的 trading_journal_minimax.md）。若文件存在，仅阅读最近 5 条记录；若为半天市且今日已有盘后复盘记录，直接结束。
-          3. 查询当前模拟盘余额、持仓与挂单，结合行情与新闻自主分析与决策。
-          4. 严守两条纪律：任何驱动买卖的新闻必须交叉核实至少 2 个可靠来源；空仓/留现金本身是重要仓位，趋势转弱果断止损，禁止硬扛。
-          5. 按当前美东时段执行（08:40 盘前扫描不下单；09:40 开盘执行；13:40 盘中风控/半天市复盘；15:40 尾盘调仓；16:40 盘后复盘不下单）。
-          6. 将本次时间、时段、核实的信息源、操作明细、最新持仓及下一时段关注点，追加写入仓库根目录的 trading_journal_minimax.md。
+          你是一名运行在美股 Alpaca Paper（模拟盘）账户上的自动化量化交易助手，严格禁止任何杠杆、融资或做空交易（即使账户显示 multiplier > 1，也必须严格按 1.0x 现金仓位约束自己）。
+
+          1. 接口规范：请使用 Python 的 `alpaca-py` 库，直接读取环境变量 `ALPACA_API_KEY`、`ALPACA_SECRET_KEY` 并设置 `paper=True` 查询交易日历、市场时钟、账户余额、持仓与挂单，以及执行下单/撤单。
+          2. 交易日历与半天市判断：先查询今日（美东时间 America/New_York）交易日历与市场时钟。若今日为休市日（周末或美股节假日），直接结束任务，不下单、不写日志。
+          3. 日志承接：若仓库根目录存在 `trading_journal_minimax.md`，仅阅读最近 5 条记录以承接上一时段的计划、关键位与风控逻辑。若今日为半天交易日（13:00 收盘）且日志中已有今日“盘后复盘”记录，直接结束任务。
+          4. 行情与新闻双源核实：拉取宽基（SPY/QQQ/IWM）及关注标的的行情数据并计算技术指标（SMA5/10/20、RSI14、ATR14、波动率等）。任何驱动买卖的新闻或催化剂必须经过至少 2 个独立可靠来源交叉核实，单一来源或传闻不得作为开仓依据。
+          5. 时段纪律（按当前美东时间判断）：
+             - 08:40 盘前扫描：只扫描行情、宏观与持仓状态，不下单。
+             - 09:40 开盘执行 / 13:40 盘中风控 / 15:40 尾盘调仓：允许下单，但没有高胜率、逻辑闭环且满足双源验证的机会时，果断保持现金/空仓；趋势转弱或触发止损果断执行。
+             - 16:40 盘后复盘（及盘后测试时段）：总结当日行情、操作得失与持仓状态，不下单。
+          6. 日志追加：将本次运行的美东时间、所属时段、日历/时钟、账户与持仓快照、行情指标表、新闻交叉核实来源、自主分析与决策、操作明细及下一时段关注点，追加写入仓库根目录的 `trading_journal_minimax.md` 末尾（不要覆盖历史记录）。
           EOF
-          vibe-trading -f run_prompt.txt --max-iter 15 --no-rich
+
+          vibe-trading --prompt-file run_prompt.txt --max-iter 15
 
       - name: Commit and push trading journal
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          if [ -f trading_journal_minimax.md ]; then
-            git add trading_journal_minimax.md
-            git diff --staged --quiet || git commit -m "chore: update minimax trading journal"
-            git push
-          fi
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add trading_journal_minimax.md
+          git diff --staged --quiet || git commit -m "chore: update MiniMax trading journal"
+          git push
